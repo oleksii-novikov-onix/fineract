@@ -24,7 +24,9 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -40,6 +42,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.util.List;
 import org.apache.fineract.accounting.journalentry.api.JournalEntryJsonInputParams;
 import org.apache.fineract.accounting.journalentry.data.JournalEntryDataValidator;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
@@ -74,6 +77,7 @@ class JournalEntryRunningBalanceUpdateServiceImplTest {
     private final DatabaseSpecificSQLGenerator sqlGenerator = mock(DatabaseSpecificSQLGenerator.class);
     private final FromJsonHelper fromJsonHelper = mock(FromJsonHelper.class);
     private final JsonCommand command = mock(JsonCommand.class);
+    private OfficeOpeningBalanceLookup officeOpeningBalanceLookup;
     private String executedSql;
 
     @Test
@@ -112,7 +116,7 @@ class JournalEntryRunningBalanceUpdateServiceImplTest {
 
         service.updateOfficeRunningBalance(command);
 
-        verify(jdbcTemplate).queryForList(anyString(), eq(OFFICE_ID), isNull(), eq(OFFICE_ID), isNull());
+        verify(officeOpeningBalanceLookup).find(OFFICE_ID, null);
     }
 
     private void assertOfficeUpdateStartsFromEarliestUncalculatedEntry(final SQLTemplates templates) throws SQLException {
@@ -124,7 +128,7 @@ class JournalEntryRunningBalanceUpdateServiceImplTest {
         assertEquals(EXPECTED_OFFICE_DATE_SQL, executedSql);
         verify(statement).setBoolean(1, false);
         verify(statement).setLong(2, OFFICE_ID);
-        verify(jdbcTemplate).queryForList(anyString(), eq(OFFICE_ID), eq(earliestEntryDate), eq(OFFICE_ID), eq(earliestEntryDate));
+        verify(officeOpeningBalanceLookup).find(OFFICE_ID, earliestEntryDate);
     }
 
     private void assertUpdatesFrom(SQLTemplates templates) throws SQLException {
@@ -151,8 +155,11 @@ class JournalEntryRunningBalanceUpdateServiceImplTest {
 
         when(fromJsonHelper.extractLongNamed(eq(JournalEntryJsonInputParams.OFFICE_ID.getValue()), any())).thenReturn(OFFICE_ID);
 
-        return new JournalEntryRunningBalanceUpdateServiceImpl(jdbcTemplate, new SQLQueryFactory(new Configuration(templates), () -> connection),
-                mock(OfficeRepositoryWrapper.class), mock(JournalEntryDataValidator.class), fromJsonHelper, sqlGenerator,
-                mock(PlatformSecurityContext.class));
+        final SQLQueryFactory queryFactory = new SQLQueryFactory(new Configuration(templates), () -> connection);
+        officeOpeningBalanceLookup = spy(new OfficeOpeningBalanceLookup(queryFactory));
+        doReturn(List.of()).when(officeOpeningBalanceLookup).find(any(), any());
+        return new JournalEntryRunningBalanceUpdateServiceImpl(jdbcTemplate, queryFactory, mock(OfficeRepositoryWrapper.class),
+                mock(JournalEntryDataValidator.class), fromJsonHelper, sqlGenerator, mock(PlatformSecurityContext.class),
+                officeOpeningBalanceLookup);
     }
 }
